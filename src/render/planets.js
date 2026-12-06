@@ -111,9 +111,10 @@ export function paintMap(w, h, look, seed) {
   const ctx = { phase: rand() * 6, spot: [rand() * 0.8 - 0.4, rand() * 0.9 - 0.45, 0.1 + rand() * 0.08] };
   for (let j = 0; j < h; j++) {
     const lat = ((j + 0.5) / h - 0.5) * Math.PI, y = Math.sin(lat), cl = Math.cos(lat);
+    const rowCraters = craters.filter(c => Math.abs(y - c.y) <= c.r * 1.2);
     for (let i = 0; i < w; i++) {
       const lon = (i + 0.5) / w * 2 * Math.PI - Math.PI, x = cl * Math.sin(lon), z = cl * Math.cos(lon);
-      const c = paint(x, y, z, seed, ctx), hh = craters.length ? craterHeight(craters, x, y, z) : 0;
+      const c = paint(x, y, z, seed, ctx), hh = craterHeight(rowCraters, x, y, z);
       // дно кратера темнее окружающей поверхности
       const k = hh < 0 ? 0.88 : 1, o = j * w + i;
       rgb[o * 3] = c[0] * k; rgb[o * 3 + 1] = c[1] * k; rgb[o * 3 + 2] = c[2] * k;
@@ -138,7 +139,7 @@ function disc(size, mw, mh) {
       const z = Math.sqrt(1 - d2);
       u[o] = (Math.atan2(x, z) + Math.PI) / (2 * Math.PI) * mw - 0.5;
       v[o] = clamp((Math.asin(y) / Math.PI + 0.5) * mh - 0.5, 0, mh - 1);
-      limb[o] = 0.62 + 0.38 * Math.sqrt(z);
+      limb[o] = 0.18 + 0.84 * Math.max(0, 0.8 * (x * LX + y * LY) + 0.6 * z);
       alpha[o] = clamp((1 - Math.sqrt(d2)) * half + 0.5, 0, 1) * 255;
     }
   }
@@ -206,16 +207,16 @@ const bodies = new Map();
 // текстура тела для экранного радиуса r и угла поворота rot: развёртка рисуется один раз,
 // диск пересчитывается, когда поворот сдвинул экватор на STEP_PX экранных пикселей или изменился размер
 function texture(b, r, rot) {
+  const maxSize = b.kind === 'planet' ? 512 : 256;
+  const size = Math.min(maxSize, Math.max(32, 2 ** Math.ceil(Math.log2(2 * r * (globalThis.devicePixelRatio || 1)))));
   const key = b.look + ':' + b.seed + ':' + b.kind;
   let e = bodies.get(key);
-  if (!e) {
-    const w = MAP_W[b.kind] || 384;
+  const w = Math.min(MAP_W[b.kind] || 384, size * 2);
+  if (!e || e.map.w < w) {
     e = { map: paintMap(w, w / 2, b.look, b.seed), size: 0, rot: NaN, cv: null, px: null, img: null };
     bodies.set(key, e);
     if (bodies.size > 12) bodies.delete(bodies.keys().next().value);
   }
-  const maxSize = b.kind === 'planet' ? 512 : 256;
-  const size = Math.min(maxSize, Math.max(64, 2 ** Math.ceil(Math.log2(2 * r))));
   const turned = !(Math.abs(rot - e.rot) * r < STEP_PX);
   if (size !== e.size || turned) {
     if (size !== e.size) {
@@ -237,14 +238,6 @@ export function drawBody(ctx, b, x, y, r, t = 0) {
     return;
   }
   ctx.drawImage(texture(b, r, spinAt(b, t)), x - r, y - r, 2 * r, 2 * r);
-  // ночная сторона: тень, сдвинутая от солнца; терминатор резче, ночь почти чёрная
-  const [lx, ly] = LIGHT;
-  const g = ctx.createRadialGradient(x + lx * r * 0.55, y + ly * r * 0.55, 0, x + lx * r * 0.3, y + ly * r * 0.3, r * 1.45);
-  g.addColorStop(0, 'rgba(255,248,230,0.08)'); g.addColorStop(0.34, 'rgba(0,0,0,0)');
-  g.addColorStop(0.62, 'rgba(3,6,10,0.72)'); g.addColorStop(0.8, 'rgba(3,6,10,0.93)'); g.addColorStop(1, 'rgba(3,6,10,0.98)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-  // тела приглушены: фон не спорит с метками боя
-  ctx.fillStyle = rgba(C.paper, 0.18); ctx.fill();
   if (ATMO[b.look]) atmosphere(ctx, ATMO[b.look], x, y, r); else rim(ctx, x, y, r);
 }
 

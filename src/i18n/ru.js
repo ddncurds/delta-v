@@ -40,10 +40,11 @@ export default {
   'spread.aria': 'Угол раскрытия облака', 'btn.torp': 'Пуск торпеды <kbd>T</kbd>', 'btn.flak': 'По курсору <kbd>F</kbd>',
   'btn.flakAuto': 'На торпеду <kbd>G</kbd>', 'btn.flakShip': 'По цели <kbd>H</kbd>', 'btn.target': 'Сменить цель <kbd>Q</kbd>',
   'sec.situation': 'Обстановка', 'sec.time': 'Время', 'autoSlow': 'Замедлять при угрозе',
+  'sec.fx': 'Эффекты', 'fx.quality': 'Качество эффектов', 'fx.low': 'Низкое', 'fx.medium': 'Среднее', 'fx.high': 'Высокое', 'fx.sound': 'Звук',
 
   // приборы
   'hud.crew.ok': 'в норме', 'hud.crew.tired': 'устают', 'hud.crew.slow': 'приказы с задержкой', 'hud.crew.limit': 'на пределе',
-  'hud.flakNext': 'следующий заряд через {s|s} с', 'hud.ping': 'пинг {ms} мс',
+  'hud.torpNext': 'следующая торпеда через {s|s} с', 'hud.flakNext': 'следующий заряд через {s|s} с', 'hud.ping': 'пинг {ms} мс',
   'hud.dead': 'Ваш корабль уничтожен', 'hud.deadView': 'Ваш корабль уничтожен. Бой продолжается, камера на {name}',
   'hud.noTarget': 'Цели нет', 'hud.targetOf': 'Цель {name}: ',
   'hud.contact': 'контакт точный, {d} км, корпус {hp}%', 'hud.lost': 'контакт потерян {ago|s} с назад, примерно {d} км',
@@ -65,6 +66,7 @@ export default {
   'msg.torpCrashed': 'Ваша торпеда врезалась в {body}', 'msg.torpHit': 'Торпеда попала в {name}',
   'msg.fragOwn': 'Ваша торпеда взорвалась в {dist|d} от {name}, осколки: −{dmg} HP',
   'msg.fragHit': 'Торпеда взорвалась в {dist|d}, осколки: −{dmg} HP',
+  'msg.debrisHit': 'В корпус попал обломок: −{dmg} HP',
   'msg.missOwn': 'Ваша торпеда промахнулась на {dist|d} и взорвалась', 'msg.missHit': 'Торпеда промахнулась на {dist|d} и взорвалась',
   'msg.torpDowned': 'Торпеда противника сбита', 'msg.ownTorpDowned': 'Ваша торпеда сбита',
   'msg.flakHitMe': 'Облако противника попало по вашему кораблю', 'msg.flakHitThem': 'Ваше облако попало по {name}',
@@ -74,7 +76,7 @@ export default {
   'msg.noDodge': 'Уклоняться не от чего', 'msg.dodge': 'Уклонение: 6 g, 5 с', 'msg.plume': 'Выхлоп на цель: 7 g, 6 с',
   'msg.allyCrashed': 'Союзник {name} разбился о {body}', 'msg.enemyCrashed': 'Противник {name} разбился о {body}',
   'msg.noLead': 'Нет торпед для упреждения', 'msg.noTarget': 'Нет цели',
-  'msg.contact': 'Контакт: двигатель корабля {name}', 'msg.contactLost': 'Контакт потерян: {name} идёт по инерции',
+  'msg.contact': 'Контакт: двигатель корабля {name}', 'msg.contactHidden': 'Контакт потерян: {body} закрывает {name}', 'msg.contactLost': 'Контакт потерян: {name} идёт по инерции',
   'msg.target': 'Цель: {name}', 'msg.aim': 'Коснитесь карты: куда выпустить облако',
 
   // итог
@@ -85,6 +87,7 @@ export default {
   'res.win.frag': 'Победа: корабль противника добит осколками торпеды', 'res.loss.frag': 'Поражение: корпус разрушен осколками торпеды',
   'res.win.crash': 'Победа: корабль противника разбился о поверхность', 'res.loss.crash': 'Поражение: корабль разбился о поверхность',
   'res.win.torp': 'Победа: корабль противника уничтожен торпедой', 'res.loss.torp': 'Поражение: корабль уничтожен торпедой',
+  'res.win.debris': 'Победа: корабль противника разбит обломками', 'res.loss.debris': 'Поражение: корпус разбит обломками',
   'res.win.team': 'Победа: все корабли противника уничтожены', 'res.win.teamDead': 'Победа: все корабли противника уничтожены, ваш корабль погиб, но команда выстояла',
   'res.loss.team': 'Поражение: ваша команда уничтожена',
   'res.t.win': 'Победа', 'res.t.loss': 'Поражение', 'res.t.draw': 'Ничья', 'res.t.abort': 'Бой прерван',

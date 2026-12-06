@@ -45,7 +45,10 @@ export function fly(p, v, ax, ay, dt) {
 }
 
 export function bodyHit(x, y) {
-  for (const b of S.bodies) if (Math.hypot(x - b.pos[0], y - b.pos[1]) < b.r) return b;
+  for (const b of S.bodies) {
+    const dx = x - b.pos[0], dy = y - b.pos[1];
+    if (dx * dx + dy * dy < b.r * b.r) return b;
+  }
   return null;
 }
 

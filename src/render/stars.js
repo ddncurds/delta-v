@@ -25,21 +25,36 @@ export function updateStars(vx, vy) {
   prev = [vx, vy]; prevFollow = cam.follow;
 }
 
+// Для каждого слоя один повторяемый рисунок. Разные периоды скрывают повторение общего фона.
+const patterns = [];
+function starPattern(ctx, L, li, size) {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = size;
+  const g = tile.getContext('2d');
+  const count = Math.round(L.n * size * size / (TILE * TILE));
+  for (let n = 0; n < count; n++) {
+    const x = Math.floor(hash3(n, li, 0) * size), y = Math.floor(hash3(n, li, 1) * size);
+    const b = hash3(n, li, 2), col = COLORS[Math.floor(b * 7) % 3];
+    const sz = L.s * (b > 0.9 ? 1.6 : 1);
+    // Дублируем крайние звёзды с ореолом на противоположном краю рисунка.
+    const wrap = v => v < 8 ? [v, v + size] : v > size - 8 ? [v, v - size] : [v];
+    for (const sx of wrap(x)) for (const sy of wrap(y)) {
+      g.globalAlpha = L.a * (0.4 + 0.6 * b);
+      g.fillStyle = col;
+      g.fillRect(sx, sy, sz, sz);
+      if (b > 0.97) drawGlow(g, glowSprite(col, 8), sx + sz / 2, sy + sz / 2, 5, 0.45 * L.a);
+    }
+  }
+  return ctx.createPattern(tile, 'repeat');
+}
+
 export function drawStars(ctx, W, H) {
   LAYERS.forEach((L, li) => {
-    const ox = off[li][0], oy = off[li][1];
-    const i0 = Math.floor(ox / TILE), i1 = Math.floor((ox + W) / TILE), j0 = Math.floor(oy / TILE), j1 = Math.floor((oy + H) / TILE);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (let n = 0; n < L.n; n++) {
-      const x = i * TILE + hash3(i, j, n * 3 + li * 101) * TILE - ox;
-      const y = j * TILE + hash3(i, j, n * 3 + 1 + li * 101) * TILE - oy;
-      const b = hash3(i, j, n * 3 + 2 + li * 101);
-      ctx.globalAlpha = L.a * (0.4 + 0.6 * b);
-      ctx.fillStyle = COLORS[Math.floor(b * 7) % 3];
-      const sz = L.s * (b > 0.9 ? 1.6 : 1);
-      ctx.fillRect(Math.round(x), Math.round(y), sz, sz);
-      // самые яркие звёзды светятся мягким ореолом
-      if (b > 0.97) drawGlow(ctx, glowSprite(COLORS[Math.floor(b * 7) % 3], 8), x + sz / 2, y + sz / 2, 4 + (b - 0.97) / 0.03 * 2, 0.45 * L.a);
-    }
+    const size = 768 + 80 * li;
+    const pattern = patterns[li] ||= starPattern(ctx, L, li, size);
+    const x = off[li][0] % size, y = off[li][1] % size;
+    ctx.save(); ctx.translate(-x, -y);
+    ctx.fillStyle = pattern; ctx.fillRect(x, y, W, H);
+    ctx.restore();
   });
-  ctx.globalAlpha = 1;
 }

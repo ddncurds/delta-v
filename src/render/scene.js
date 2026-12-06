@@ -1,23 +1,25 @@
 // Кадр тактической карты: фон, тела, прогноз курса, оружие, корабли, эффекты и подписи.
 // Светится только то, что излучает энергию: двигатели, торпеды, взрывы; сетка и кольца — самый тихий слой
-import { G0, FLAK, PLUME, SHIP, DETECT } from '../config.js';
+import { G0, FLAK, PLUME, SHIP, DETECT, FX_CONFIG } from '../config.js';
 import { draft, draftForecast } from '../maneuver.js';
 import { dist } from '../lib/math.js';
 import { fmtDist } from '../lib/format.js';
-import { S, predictPath, mainBody, surfaceG, timeToImpact, myShip, viewShip, PLAN_STEP } from '../sim/index.js';
+import { S, predictPath, mainBody, surfaceG, timeToImpact, myShip, viewShip, PLAN_STEP, shownPos } from '../sim/index.js';
 import { run } from '../run.js';
 import { pointer, COARSE } from '../ui/pointer.js';
-import { C, FONT } from './theme.js';
+import { C, FONT, FX_COL } from './theme.js';
 import { t as txt } from '../i18n.js';
 import { cam, camCenter, screenToWorld, addShake, updateShake } from './camera.js';
 import { updateStars, drawStars } from './stars.js';
 import { drawBody } from './planets.js';
 import { drawShipModel, drawShipIcon, shipLength } from './ship-models.js';
 import { iconLen, modelMix } from './lod.js';
-import { clock, tickClock, pulse, reducedMotion } from './clock.js';
+import { clock, tickClock, tickGame, pulse, reducedMotion } from './clock.js';
 import { glowSprite, drawGlow, rgba } from './glow.js';
 import { queueLabel, flushLabels, reserveRect, P } from './labels.js';
 import { syncFx, drawFx } from './fx.js';
+import { lightAt } from './explosion.js';
+import { boomSound } from '../ui/sound.js';
 import { newTrails, updateTrails, trailOf } from './trails.js';
 
 const GRAV_RINGS = [0.5, 0.2, 0.1, 0.05];   // линии равного притяжения, в g
@@ -37,7 +39,7 @@ const Y = y => cam.h / 2 - (y - vy) / cam.mpp;
 const trails = newTrails();
 
 export function initScene(canvas) {
-  ctx = canvas.getContext('2d');
+  ctx = canvas.getContext('2d', { alpha: false });
   // ?perf=1 — время draw() в углу карты
   try { if (/[?&]perf=1\b/.test(globalThis.location?.search || '')) perf = { ms: 0 }; } catch (_) {}
 }
@@ -45,7 +47,8 @@ export function initScene(canvas) {
 // dtReal — реальные секунды с прошлого кадра
 export function draw(dtReal = 0) {
   const t0 = perf ? performance.now() : 0;
-  tickClock(dtReal, run.paused);
+  tickClock(dtReal, run.paused || run.hitStop > 0);
+  tickGame(S, dtReal, run.paused);
   updateShake(dtReal);
   ctx.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
   ctx.fillStyle = C.paper; ctx.fillRect(0, 0, cam.w, cam.h);
@@ -69,7 +72,7 @@ export function draw(dtReal = 0) {
   drawPellets();
   drawTorps();
   drawShips();
-  drawFx(ctx, X, Y, cam.mpp, sideCol, Math.min(cam.w, cam.h) * 0.22);
+  drawFx(ctx, X, Y, cam.mpp, sideCol, cam.w, cam.h);
   drawEdgeMarkers();
   // место крупной скорости и сближения внизу по центру
   reserveRect(cam.w / 2 - 130 - cam.sx, cam.h - 56 - cam.sy, cam.w / 2 + 130 - cam.sx, cam.h - cam.sy);
@@ -98,10 +101,7 @@ function watchFx() {
       for (const s of S.ships) if (s.team !== r.owner) { const d = dist(s.pos, r.pos); if (d < bd) { bd = d; src = s; } }
       if (src) { const dx = r.pos[0] - src.pos[0], dy = r.pos[1] - src.pos[1], l = Math.hypot(dx, dy) || 1; r.drift = [dx / l, -dy / l]; }
     }
-    if (r.kind === 'boom' || r.kind === 'burst' || r.kind === 'frag') {
-      const d = Math.hypot(X(r.pos[0]) - mx, Y(r.pos[1]) - my), big = r.kind === 'boom' ? 6 : 3;
-      if (d < 300) addShake(big * (1 - d / 300));
-    }
+    if (r.en > 0) blastFeedback(r, mx, my);
   }
   // попадания по своему кораблю (шарики, выхлоп, осколки) и своя гибель
   if (prevMe && prevMe.S === S && prevMe.id === me.id) {
@@ -109,6 +109,21 @@ function watchFx() {
     else if (me.hp < prevMe.hp - 0.01) addShake(Math.min(2, 1 + (prevMe.hp - me.hp) / 5));
   }
   prevMe = { S, id: me.id, hp: me.hp, alive: me.alive };
+}
+
+// подача взрыва: тряска камеры с затуханием по расстоянию до своего корабля на экране, глухой удар,
+// а у сильного взрыва в кадре — hit-stop. Сила всего — от energy взрыва
+function blastFeedback(r, mx, my) {
+  const K = FX_CONFIG, sx = X(r.pos[0]), sy = Y(r.pos[1]), d = Math.hypot(sx - mx, sy - my);
+  if (d < K.shake.px) addShake(Math.min(K.shake.max, K.shake.amp * r.en) * (1 - d / K.shake.px));
+  // громкость: в кадре — полная, за кадром спадает с расстоянием от его центра
+  const off = Math.hypot(sx - cam.w / 2, sy - cam.h / 2) / Math.max(cam.w, cam.h);
+  boomSound(r.en, 1 / (1 + 4 * Math.max(0, off - 0.5) ** 2));
+  const onScreen = sx > 0 && sx < cam.w && sy > 0 && sy < cam.h;
+  if (onScreen && r.en >= K.hitStop.minE && !reducedMotion()) {
+    const u = Math.min(1, (r.en - K.hitStop.minE) / (2 - K.hitStop.minE));
+    run.hitStop = Math.max(run.hitStop, K.hitStop.dur[0] + (K.hitStop.dur[1] - K.hitStop.dur[0]) * u);
+  }
 }
 
 function niceStep(x) {
@@ -479,11 +494,16 @@ function turretAim(s) {
 // Мелко — силуэт, крупно — подробная модель; на пороге они плавно перетекают друг в друга
 function drawShip(s, col) {
   const Lp = shipLength(s) / cam.mpp, len = iconLen(Lp, s.team), x = X(s.pos[0]), y = Y(s.pos[1]);
+  const margin = Math.max(20, len + 12);
+  if (x < -margin || x > cam.w + margin || y < -margin || y > cam.h + margin) return;
   const lit = s.accG > SIGNATURE_G, dim = lit ? 1 : 0.8;
   if (lit) drawGlow(ctx, glowSprite(col, 32), x, y, Math.max(14, len * 0.75), 0.15 + 0.2 * pulse(1.6));
   const k = modelMix(Lp, s.team);
   if (k > 0) drawShipModel(ctx, s, col, len, x, y, turretAim(s), dim * k);
   if (k < 1) drawShipIcon(ctx, s, col, len, x, y, dim * (1 - k));
+  // вспышка близкого взрыва подсвечивает корпус
+  const l = lightAt(s.pos[0], s.pos[1]);
+  if (l > 0.02) drawGlow(ctx, glowSprite(FX_COL.light, 32), x, y, Math.max(12, len * 0.7), 0.6 * l);
 }
 
 // подпись у корабля или контакта, справа-снизу от силуэта
@@ -523,8 +543,9 @@ function drawShips() {
       if (isTarget) targetMark(x, y, Math.max(17, half + 4));
       continue;
     }
-    // контакт потерян: «дышащая» зона вероятности вокруг последней позиции, ведомой по баллистике
-    const age = S.t - t.seenT, ur = Math.min(80000, 0.5 * 15 * age * age), tx = X(t.pos[0]), ty = Y(t.pos[1]);
+    // контакт потерян: отметка стоит там, где корабль видели последний раз (не по баллистике — иначе она
+    // ехала бы за невидимым кораблём), вокруг «дышит» зона неопределённости, штрих — куда он тогда летел
+    const sp = shownPos(t), age = S.t - t.seenT, ur = Math.min(80000, 0.5 * 15 * age * age), tx = X(sp[0]), ty = Y(sp[1]);
     const R = Math.max(8, ur / cam.mpp), breath = reducedMotion() ? 1 : 1 + 0.15 * Math.sin(clock.real * 2 * Math.PI / 3);
     if (R > 10) {
       const g = ctx.createRadialGradient(tx, ty, 0, tx, ty, R);
@@ -534,6 +555,12 @@ function drawShips() {
     ctx.strokeStyle = C.foe; ctx.lineWidth = 1; ctx.globalAlpha = 0.35; ctx.setLineDash([5, 5]);
     ctx.beginPath(); ctx.arc(tx, ty, R, 0, 7); ctx.stroke();
     ctx.setLineDash([]); ctx.globalAlpha = 1;
+    if (t.sv && Math.hypot(t.sv[0], t.sv[1]) > 1) {
+      const a = Math.atan2(t.sv[1], t.sv[0]);
+      ctx.globalAlpha = 0.5; ctx.setLineDash([3, 4]); ctx.beginPath();
+      ctx.moveTo(tx + Math.cos(a) * 10, ty - Math.sin(a) * 10); ctx.lineTo(tx + Math.cos(a) * 34, ty - Math.sin(a) * 34); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
     diamond(tx, ty, 8, C.foe);
     label((team ? s.name + ': ' : '') + txt('map.lastPos', { ago: age }), C.foe, tx, ty - 2);
     if (isTarget) targetMark(tx, ty);
@@ -561,7 +588,7 @@ function drawEdgeMarkers() {
   for (const s of S.ships) {
     if (!s.alive || s === me) continue;
     if (s.team === view.team) { edgeMarker(s.pos, C.ally, s.name); continue; }
-    const t = tr[s.id], p = t.exact ? s.pos : t.pos, isTarget = s.id === me.targetId;
+    const t = tr[s.id], p = t.exact ? s.pos : shownPos(t), isTarget = s.id === me.targetId;
     edgeMarker(p, C.foe, (isTarget ? txt('map.target') : s.name) + (t.exact ? ', ' : txt('map.stale') + ', ') + fmtDist(dist(view.pos, p)), isTarget);
   }
   for (const t of S.torps) {
@@ -579,7 +606,7 @@ function drawCaptions() {
   const sp = Math.hypot(me.vel[0], me.vel[1]) / 1000;
   ctx.textAlign = 'center'; ctx.fillStyle = C.ink; ctx.font = '600 24px ' + FONT;
   ctx.fillText(sp.toFixed(2) + ' ' + txt('u.kms'), W / 2, H - 40);
-  if (e && e.alive && tr) {
+  if (e && e.alive && tr && tr.exact) {
     const rx = tr.pos[0] - me.pos[0], ry = tr.pos[1] - me.pos[1], rr = Math.hypot(rx, ry) || 1;
     const cl = -(rx * (tr.vel[0] - me.vel[0]) + ry * (tr.vel[1] - me.vel[1])) / rr / 1000;
     ctx.font = '500 13px ' + FONT; ctx.fillStyle = C.ink2;

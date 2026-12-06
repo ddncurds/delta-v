@@ -1,10 +1,11 @@
 // Корабль: создание, манёвры и шаг движения. Тяга расходует топливо (запас Δv),
 // перегрузка копит усталость экипажа, а усталость замедляет выполнение приказов
-import { G0, SHIP, FLAK, D2R } from '../config.js';
+import { G0, SHIP, FLAK, D2R, FX_CONFIG } from '../config.js';
 import { clamp, wrap } from '../lib/math.js';
 import { S, sayTo, addFx } from './state.js';
 import { fly, bodyHit } from './bodies.js';
 import { nearestThreat, targetTrack } from './sensors.js';
+import { spawnDebris } from './debris.js';
 
 // spec: id, team, name, ctrl ('human' или 'ai'), owner — чей компьютер управляет кораблём в сетевом бою.
 // Экипаж, который устаёт от перегрузок, есть только у кораблей людей
@@ -12,7 +13,7 @@ export function newShip(x, y, h, spec) {
   return { id: spec.id, team: spec.team, name: spec.name, ctrl: spec.ctrl, owner: spec.owner || '',
     pos: [x, y], vel: [0, 0], heading: h, cmdHeading: h, cmdThrottle: 0,
     issuedThrottle: 0, issuedHeading: h, accG: 0, fuel: SHIP.dv, stress: 0,
-    hp: 100, deathBy: '', aimAway: false, torps: SHIP.torps, flak: FLAK.charges, flakTimer: 0, flakCd: 0, orders: [], alive: true,
+    hp: 100, deathBy: '', aimAway: false, torps: SHIP.torps, torpTimer: 0, flak: FLAK.charges, flakTimer: 0, flakCd: 0, orders: [], alive: true,
     crew: spec.ctrl === 'human', targetId: -1, spread: 5 * D2R, burnEnd: -1, ai: null };
 }
 
@@ -50,10 +51,20 @@ export function doPlume(s) {
   sayTo(s.id, 'msg.plume');
 }
 
-// гибель корабля: причина, вспышка на карте
+// сила взрыва корабля: от торпеды рвутся баки — чем больше топлива, тем сильнее (до взрыва реактора)
+export function shipEnergy(s, why) {
+  const E = FX_CONFIG.energy;
+  return why === 'torp' ? E.torp + s.fuel / SHIP.dv : E[why] ?? E.ship;
+}
+
+// гибель корабля: причина, взрыв на карте и обломки корпуса. По сети уходит только событие взрыва:
+// скорость, сила, курс корпуса и seed — обломки каждый строит сам
 export function killShip(s, why, byTeam) {
   s.alive = false; s.hp = 0; s.deathBy = why;
-  addFx({ kind: 'boom', pos: [s.pos[0], s.pos[1]], dur: 4, r: 6000, team: byTeam });
+  const f = { kind: 'boom', pos: [s.pos[0], s.pos[1]], dur: 4, r: 6000, team: byTeam,
+    vel: [s.vel[0], s.vel[1]], en: shipEnergy(s, why), h: s.heading, hull: s.team, seed: (Math.random() * 2 ** 32) >>> 0 };
+  addFx(f);
+  spawnDebris(f);
 }
 
 // срок манёвра вышел: двигатель глохнет. now — время боя
@@ -93,6 +104,11 @@ export function stepShip(s, dt) {
     return;
   }
   s.flakCd = Math.max(0, s.flakCd - dt);
+  // запас торпед пополняется по одной, пока не станет полным
+  if (s.torps < SHIP.torps && s.torpTimer > 0) {
+    s.torpTimer -= dt;
+    if (s.torpTimer <= 0) { s.torps++; s.torpTimer = s.torps < SHIP.torps ? SHIP.torpReload : 0; }
+  }
   if (s.flak < FLAK.charges && s.flakTimer > 0) {
     s.flakTimer -= dt;
     if (s.flakTimer <= 0) { s.flak++; s.flakTimer = s.flak < FLAK.charges ? FLAK.recharge : 0; }

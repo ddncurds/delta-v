@@ -1,20 +1,21 @@
 // Точка входа: связывает модули и крутит игровой цикл
 import { DT } from './config.js';
 import { clamp } from './lib/math.js';
-import { S, newGame, step, setSayHook, nearestThreat, impactIn } from './sim/index.js';
+import { S, newGame, step, setSayHook, nearestThreat, impactIn, viewShip } from './sim/index.js';
 import { run } from './run.js';
 import { resizeCamera, fitInitialZoom, easeZoom } from './render/camera.js';
 import { initScene, draw } from './render/scene.js';
 import { $ } from './ui/dom.js';
 import { say, hideToast } from './ui/toast.js';
 import { t } from './i18n.js';
-import { initHud, updateHud } from './ui/hud.js';
+import { initHud, updateHud, updateOrderHud } from './ui/hud.js';
 import { initControls, setSpeed } from './ui/controls.js';
 import { initPlanner, updatePlanner } from './ui/planner.js';
 import { net, netTick, hostPauseReason, initMultiplayer, joinFromUrl, netSpeedLimit, autoSlowShips, queueSay, mpRender, rerenderStatus, rerenderRooms } from './net/multiplayer.js';
 import { guestStep } from './net/snapshot.js';
 import { beginBattle, checkResult, initSession, renderOverlay } from './session.js';
 import { initLang } from './ui/lang.js';
+import { initFxSettings } from './ui/fx-settings.js';
 
 // сообщения симуляции (ключ словаря и параметры): своему кораблю — на экран на своём языке,
 // кораблям гостей — в очередь их снимков ключом, переведёт сам гость
@@ -38,6 +39,7 @@ fitInitialZoom();
 initLang(() => { renderOverlay(); mpRender(); rerenderStatus(); rerenderRooms(); updateHud(); hideToast(); });
 initScene(canvas);
 initHud();
+initFxSettings();
 initControls(canvas);
 initPlanner();
 initMultiplayer({ beginBattle });
@@ -68,7 +70,10 @@ function simTick() {
   const now = performance.now();
   const dtReal = Math.min(0.1, (now - last) / 1000); last = now;
   if (net.role === 'host' && run.started) { net.pauseReason = hostPauseReason(now); run.paused = !!net.pauseReason; }
-  const live = run.started && !run.paused && !S.over;
+  // hit-stop: после сильного взрыва на экране игра на миг замирает; в сетевом бою время не трогаем — только картинку
+  const stop = run.hitStop > 0;
+  if (stop) run.hitStop = Math.max(0, run.hitStop - dtReal);
+  const live = run.started && !run.paused && !S.over && !(stop && !S.mp);
   if (net.role === 'guest') { if (live) guestStep(dtReal * net.snapScale); }
   else if (live) {
     timeScale(dtReal);
@@ -82,11 +87,18 @@ function simTick() {
   return dtReal;
 }
 
-function frame() {
+let nextHud = 0, hudView = null, hudPaused, hudAlive;
+function frame(now) {
   const dtReal = simTick();
   easeZoom(dtReal);
   draw(dtReal);
-  updateHud();
+  const view = viewShip(), alive = S.ships[S.myId].alive;
+  if (now >= nextHud || view !== hudView || alive !== hudAlive || run.paused !== hudPaused) {
+    hudView = view; hudAlive = alive; hudPaused = run.paused;
+    updateHud();
+    nextHud = now + 100;
+  }
+  updateOrderHud();
   updatePlanner();
   requestAnimationFrame(frame);
 }

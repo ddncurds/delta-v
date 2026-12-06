@@ -177,7 +177,14 @@ export function drawShipIcon(ctx, s, col, lenPx, x, y, alpha = 1) {
   if (s.team === 0) { flame(ctx, -0.535, 0, 0.075, hot); fill(ctx, ROCI.bell, HULL.engine); }
   else for (const sg of [1, -1]) { flame(ctx, -0.555, sg * 0.08, 0.045, hot); fill(ctx, sg > 0 ? FRIGATE.bell : flipY(FRIGATE.bell), HULL.engine); }
   fill(ctx, M.hull, col, 0.9);
+  // Грань вдоль киля читается даже на тактическом масштабе.
+  const side = LIGHT[0] * Math.sin(s.heading) + LIGHT[1] * Math.cos(s.heading);
+  const flank = side < 0 ? 1 : -1;
+  fill(ctx, [[0.47, 0], [-0.38, 0], [-0.38, flank * 0.095], [0.12, flank * 0.06]], HULL.seam, Math.abs(side) * 0.6);
   ctx.strokeStyle = HULL.seam; ctx.lineWidth = 1 / lenPx; path(ctx, M.hull); ctx.stroke();
   ctx.restore();
   A = 1;
 }
+
+// контур корпуса в долях длины (нос в +x): из него нарезаются обломки при взрыве
+export const hullOutline = team => team === 0 ? ROCI.hull : FRIGATE.hull;

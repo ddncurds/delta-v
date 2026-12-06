@@ -3,7 +3,7 @@ import { G0, SHIP, FLAK, D2R } from '../config.js';
 import { t } from '../i18n.js';
 import { clamp, dist, wrap } from '../lib/math.js';
 import { fmtDist, fmtClock } from '../lib/format.js';
-import { S, reactionDelay, nearestThreat, gravAt, mainBody, impactIn, myShip, viewShip, teamCount } from '../sim/index.js';
+import { S, reactionDelay, nearestThreat, gravAt, mainBody, impactIn, myShip, viewShip, teamCount, shownPos } from '../sim/index.js';
 import { run } from '../run.js';
 import { cam } from '../render/camera.js';
 import { net, pauseLabel } from '../net/multiplayer.js';
@@ -49,10 +49,10 @@ export function updateHud() {
   if (!dragging.thr) el.thr.value = me.issuedThrottle;
   el.vThr.textContent = me.issuedThrottle.toFixed(1) + ' g';
   el.vTorp.textContent = me.torps;
+  el.vTorp.title = me.torpTimer > 0 ? t('hud.torpNext', { s: Math.ceil(me.torpTimer) }) : '';
   el.vFlak.textContent = el.mDef.textContent = '●'.repeat(me.flak) + '○'.repeat(FLAK.charges - me.flak);
   el.vFlak.title = me.flakTimer > 0 ? t('hud.flakNext', { s: Math.ceil(me.flakTimer) }) : '';
   el.vDef.textContent = defenseText(me);
-  el.vOrder.textContent = el.mOrder.textContent = orderText(me);
   el.vSpread.textContent = (me.spread / D2R).toFixed(1).replace('.0', '') + '°';
 
   el.vContact.textContent = contactText(me);
@@ -83,7 +83,7 @@ function contactText(me) {
   }
   const e = S.ships[me.targetId], tr = e && S.tracks[me.id][e.id];
   if (!tr || !e.alive) return t('hud.noTarget');
-  const d = (dist(me.pos, tr.pos) / 1000).toFixed(0), who = S.ships.length > 2 ? t('hud.targetOf', { name: e.name }) : '';
+  const d = (dist(me.pos, shownPos(tr)) / 1000).toFixed(0), who = S.ships.length > 2 ? t('hud.targetOf', { name: e.name }) : '';
   const txt = tr.exact ? t('hud.contact', { d, hp: Math.round(e.hp) }) : t('hud.lost', { ago: S.t - tr.seenT, d });
   return who ? who + txt : txt[0].toUpperCase() + txt.slice(1);
 }
@@ -117,6 +117,11 @@ function updateBanner(imp, th, n) {
 const TIMED = ['burn', 'dodge', 'plume'];
 
 // состояние последнего приказа: отправлен (гость ждёт хоста), принят и ждёт экипаж, выполняется, выполнен
+export function updateOrderHud() {
+  const text = orderText(myShip());
+  if (el.vOrder.textContent !== text) el.vOrder.textContent = el.mOrder.textContent = text;
+}
+
 function orderText(me) {
   const o = lastOrder;
   if (!o.type || o.S !== S || !me.alive || S.over) return '';
