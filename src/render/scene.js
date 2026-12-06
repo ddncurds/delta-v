@@ -34,7 +34,7 @@ const Y = y => cam.h / 2 - (y - vy) / cam.mpp;
 const trails = newTrails();
 
 export function initScene(canvas) {
-  ctx = canvas.getContext('2d');
+  ctx = canvas.getContext('2d', { alpha: false });
   // ?perf=1 — время draw() в углу карты
   try { if (/[?&]perf=1\b/.test(globalThis.location?.search || '')) perf = { ms: 0 }; } catch (_) {}
 }
@@ -344,6 +344,8 @@ function turretAim(s) {
 // Мелко — силуэт, крупно — подробная модель; на пороге они плавно перетекают друг в друга
 function drawShip(s, col) {
   const Lp = shipLength(s) / cam.mpp, len = iconLen(Lp, s.team), x = X(s.pos[0]), y = Y(s.pos[1]);
+  const margin = Math.max(20, len + 12);
+  if (x < -margin || x > cam.w + margin || y < -margin || y > cam.h + margin) return;
   const lit = s.accG > SIGNATURE_G, dim = lit ? 1 : 0.8;
   if (lit) drawGlow(ctx, glowSprite(col, 32), x, y, Math.max(14, len * 0.75), 0.15 + 0.2 * pulse(1.6));
   const k = modelMix(Lp, s.team);

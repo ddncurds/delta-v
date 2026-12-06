@@ -1,6 +1,6 @@
 // Процедурные планеты и луны. Текстура — вид на полусферу: для каждого пикселя диска берём точку
 // на единичной сфере (x, y, z) и красим её по трёхмерному шуму, поэтому рисунок ложится на шар без швов.
-// Свет от солнца (LIGHT) запечён в кратеры и наложен поверх тенью ночной стороны
+// Свет от солнца (LIGHT) запечён в кратеры и освещение поверхности
 import { clamp } from '../lib/math.js';
 import { fbm, noise3, rng } from '../lib/noise.js';
 import { LIGHT, ATMO, C } from './theme.js';
@@ -110,13 +110,16 @@ export function paintSphere(size, look, seed) {
   const ctx = { phase: rand() * 6, spot: [rand() * 0.8 - 0.4, rand() * 0.9 - 0.45, 0.1 + rand() * 0.08] };
   const half = size / 2;
   for (let j = 0; j < size; j++) {
+    const y = (j + 0.5) / half - 1;
+    const rowCraters = craters.filter(c => Math.abs(y - c.y) <= c.r * 1.2);
     for (let i = 0; i < size; i++) {
-      const x = (i + 0.5) / half - 1, y = (j + 0.5) / half - 1, d2 = x * x + y * y;
+      const x = (i + 0.5) / half - 1, d2 = x * x + y * y;
       if (d2 > 1) continue;
       const z = Math.sqrt(1 - d2);
       const c = paint(x, y, z, seed, ctx);
-      // потемнение к краю диска придаёт объём
-      const k = craterShade(craters, x, y, z) * (0.62 + 0.38 * Math.sqrt(z));
+      // Рассеянный свет сохраняет детали ночной стороны, прямой свет следует нормали сферы.
+      const k = craterShade(rowCraters, x, y, z) * (0.18 + 0.84 * Math.max(0,
+        0.8 * (x * LIGHT[0] + y * LIGHT[1]) + 0.6 * z));
       const o = (j * size + i) * 4;
       px[o] = c[0] * k; px[o + 1] = c[1] * k; px[o + 2] = c[2] * k;
       px[o + 3] = clamp((1 - Math.sqrt(d2)) * half + 0.5, 0, 1) * 255;
@@ -127,11 +130,12 @@ export function paintSphere(size, look, seed) {
 
 const cache = new Map();
 
-function texture(b) {
+function texture(b, diameter) {
+  const limit = b.kind === 'planet' ? 512 : 256;
+  const size = Math.min(limit, Math.max(32, 2 ** Math.ceil(Math.log2(diameter))));
   const key = b.look + ':' + b.seed;
   let t = cache.get(key);
-  if (!t) {
-    const size = b.kind === 'planet' ? 512 : 256;
+  if (!t || t.width < size) {
     t = document.createElement('canvas');
     t.width = t.height = size;
     t.getContext('2d').putImageData(new ImageData(paintSphere(size, b.look, b.seed), size, size), 0, 0);
@@ -147,13 +151,7 @@ export function drawBody(ctx, b, x, y, r) {
     ctx.fillStyle = '#7d8a96'; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill();
     return;
   }
-  ctx.drawImage(texture(b), x - r, y - r, 2 * r, 2 * r);
-  // ночная сторона: тень, сдвинутая от солнца
-  const [lx, ly] = LIGHT;
-  const g = ctx.createRadialGradient(x + lx * r * 0.55, y + ly * r * 0.55, 0, x + lx * r * 0.3, y + ly * r * 0.3, r * 1.45);
-  g.addColorStop(0, 'rgba(255,248,230,0.10)'); g.addColorStop(0.38, 'rgba(0,0,0,0)');
-  g.addColorStop(0.75, 'rgba(3,6,10,0.62)'); g.addColorStop(1, 'rgba(3,6,10,0.95)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.drawImage(texture(b, 2 * r * (globalThis.devicePixelRatio || 1)), x - r, y - r, 2 * r, 2 * r);
   if (ATMO[b.look]) atmosphere(ctx, ATMO[b.look], x, y, r); else rim(ctx, x, y, r);
 }
 

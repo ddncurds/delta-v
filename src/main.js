@@ -1,7 +1,7 @@
 // Точка входа: связывает модули и крутит игровой цикл
 import { DT } from './config.js';
 import { clamp } from './lib/math.js';
-import { S, newGame, step, setSayHook, nearestThreat, impactIn } from './sim/index.js';
+import { S, newGame, step, setSayHook, nearestThreat, impactIn, viewShip } from './sim/index.js';
 import { run } from './run.js';
 import { resizeCamera, fitInitialZoom, easeZoom } from './render/camera.js';
 import { initScene, draw } from './render/scene.js';
@@ -85,11 +85,17 @@ function simTick() {
   return dtReal;
 }
 
-function frame() {
+let nextHud = 0, hudView = null, hudPaused, hudAlive;
+function frame(now) {
   const dtReal = simTick();
   easeZoom(dtReal);
   draw(dtReal);
-  updateHud();
+  const view = viewShip(), alive = S.ships[S.myId].alive;
+  if (now >= nextHud || view !== hudView || alive !== hudAlive || run.paused !== hudPaused) {
+    hudView = view; hudAlive = alive; hudPaused = run.paused;
+    updateHud();
+    nextHud = now + 100;
+  }
   requestAnimationFrame(frame);
 }
 

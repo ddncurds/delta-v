@@ -1,6 +1,6 @@
 // Детальные модели кораблей для крупного масштаба. Координаты в долях длины корпуса:
 // нос в +x (0,5), корма в −x, ось y — поперёк корпуса. Модели симметричны относительно оси x
-import { HULL } from './theme.js';
+import { HULL, LIGHT } from './theme.js';
 
 // у синих — корвет, у красных — фрегат
 export const shipLength = s => s.team === 0 ? 46 : 55;
@@ -21,9 +21,11 @@ function line(ctx, x0, y0, x1, y1, style, w, alpha = 1) {
 function dot(ctx, x, y, r, style, alpha = 1) { ctx.globalAlpha = alpha * A; ctx.fillStyle = style; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.globalAlpha = A; }
 
 // объёмная заливка корпуса: верхний борт светлее
-function hullShade(ctx, w) {
+function hullShade(ctx, w, side) {
   const g = ctx.createLinearGradient(0, -w, 0, w);
-  g.addColorStop(0, HULL.light); g.addColorStop(0.45, HULL.mid); g.addColorStop(1, HULL.dark);
+  g.addColorStop(0, HULL.dark);
+  g.addColorStop(0.5 + 0.32 * side, HULL.light);
+  g.addColorStop(1, HULL.dark);
   return g;
 }
 
@@ -68,7 +70,7 @@ function drawRocinante(ctx, o) {
   line(ctx, -0.535, -0.088, -0.535, 0.088, HULL.mid, px * 1.5);
   // рельсотрон: ствол торчит из носа
   rect(ctx, 0.47, -0.0045, 0.535, 0.0045, HULL.engine);
-  fill(ctx, ROCI.hull, hullShade(ctx, 0.2));
+  fill(ctx, ROCI.hull, hullShade(ctx, 0.2, o.side));
   ctx.save(); path(ctx, ROCI.hull); ctx.clip();
   rect(ctx, 0.15, -0.3, 0.29, 0.3, '#ffffff', 0.07);
   rect(ctx, -0.27, -0.3, -0.12, 0.3, HULL.dark, 0.35);
@@ -119,7 +121,7 @@ function drawFrigate(ctx, o) {
     flame(ctx, -0.555, sg * 0.08, 0.045, hot);
     fill(ctx, sg > 0 ? FRIGATE.bell : flipY(FRIGATE.bell), HULL.engine);
   }
-  fill(ctx, FRIGATE.hull, hullShade(ctx, 0.2));
+  fill(ctx, FRIGATE.hull, hullShade(ctx, 0.2, o.side));
   ctx.save(); path(ctx, FRIGATE.hull); ctx.clip();
   rect(ctx, -0.4, -0.022, 0.4, 0.022, HULL.dark, 0.55);
   both(ctx, FRIGATE.wing, HULL.dark, 0.45);
@@ -153,7 +155,8 @@ function navLights(ctx, x, y, on) {
 // alpha — общая прозрачность
 export function drawShipModel(ctx, s, col, Lp, x, y, aim, alpha = 1) {
   const d = aim - s.heading;
-  const o = { col, px: 1 / Lp, hot: Math.min(1, s.accG / 2), look: [Math.cos(d), -Math.sin(d)], blink: Math.floor(performance.now() / 700) % 2 === 0 };
+  const side = LIGHT[0] * Math.sin(s.heading) + LIGHT[1] * Math.cos(s.heading);
+  const o = { col, side, px: 1 / Lp, hot: Math.min(1, s.accG / 2), look: [Math.cos(d), -Math.sin(d)], blink: Math.floor(performance.now() / 700) % 2 === 0 };
   A = alpha;
   ctx.save(); ctx.translate(x, y); ctx.rotate(-s.heading); ctx.scale(Lp, Lp); ctx.globalAlpha = A;
   (s.team === 0 ? drawRocinante : drawFrigate)(ctx, o);
@@ -170,6 +173,10 @@ export function drawShipIcon(ctx, s, col, lenPx, x, y, alpha = 1) {
   if (s.team === 0) { flame(ctx, -0.535, 0, 0.075, hot); fill(ctx, ROCI.bell, HULL.engine); }
   else for (const sg of [1, -1]) { flame(ctx, -0.555, sg * 0.08, 0.045, hot); fill(ctx, sg > 0 ? FRIGATE.bell : flipY(FRIGATE.bell), HULL.engine); }
   fill(ctx, M.hull, col, 0.9);
+  // Грань вдоль киля читается даже на тактическом масштабе.
+  const side = LIGHT[0] * Math.sin(s.heading) + LIGHT[1] * Math.cos(s.heading);
+  const flank = side < 0 ? 1 : -1;
+  fill(ctx, [[0.47, 0], [-0.38, 0], [-0.38, flank * 0.095], [0.12, flank * 0.06]], HULL.seam, Math.abs(side) * 0.6);
   ctx.strokeStyle = HULL.seam; ctx.lineWidth = 1 / lenPx; path(ctx, M.hull); ctx.stroke();
   ctx.restore();
   A = 1;
